@@ -265,6 +265,7 @@ def sync(trigger: str = "scheduled", force_refresh: bool = False) -> Dict[str, A
             store.save_state(state)
             return {"ok": False, "error": str(exc), "trigger": trigger}
 
+        result["transport"] = bing.last_transport()
         download_summary = _download_missing(entries, retention_days)
         result.update(download_summary)
 

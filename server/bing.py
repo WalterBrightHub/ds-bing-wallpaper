@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import ssl
 import subprocess
 import urllib.error
 import urllib.parse
@@ -46,12 +47,56 @@ def _request(url: str, timeout: int = config.REQUEST_TIMEOUT) -> urllib.request.
     )
 
 
+_DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+_TRANSPORT = "direct"
+
+
+def _set_transport(value: str) -> None:
+    global _TRANSPORT
+    _TRANSPORT = value
+
+
+def last_transport() -> str:
+    """How the most recent request reached Bing: proxy / direct / direct-fallback."""
+    return _TRANSPORT
+
+
+def _open(url: str, timeout: int):
+    """Open a URL, falling back to a direct connection if the proxy breaks.
+
+    macOS system proxies (ClashX and friends) are picked up by urllib
+    automatically, but a proxy rule that is down for bing.com surfaces as
+    "EOF occurred in violation of protocol". Bing itself is usually reachable
+    directly, so retry once without the proxy instead of failing the sync.
+
+    The retry builds a *fresh* Request: urllib mutates the Request it is given,
+    and re-opening the same instance reliably fails the second time.
+    """
+    proxies = urllib.request.getproxies()
+    if not proxies:
+        _set_transport("direct")
+        return _DIRECT_OPENER.open(_request(url), timeout=timeout)
+
+    try:
+        response = urllib.request.urlopen(_request(url), timeout=timeout)
+    except (urllib.error.URLError, ssl.SSLError, OSError) as proxy_error:
+        try:
+            response = _DIRECT_OPENER.open(_request(url), timeout=timeout)
+        except (urllib.error.URLError, ssl.SSLError, OSError):
+            raise proxy_error
+        _set_transport("direct-fallback")
+        return response
+
+    _set_transport("proxy")
+    return response
+
+
 def fetch_archive(n: int = 8, idx: int = 0, mkt: str = config.BING_MKT) -> List[Dict[str, Any]]:
     """Return raw archive entries, newest first."""
     query = urllib.parse.urlencode({"format": "js", "idx": idx, "n": n, "mkt": mkt})
     url = f"{config.ARCHIVE_URL}?{query}"
     try:
-        with urllib.request.urlopen(_request(url), timeout=config.REQUEST_TIMEOUT) as response:
+        with _open(url, config.REQUEST_TIMEOUT) as response:
             payload = json.loads(response.read().decode("utf-8", "replace"))
     except (urllib.error.URLError, OSError, ValueError) as exc:
         raise BingError(f"无法获取 Bing 图库信息: {exc}") from exc
@@ -165,7 +210,7 @@ def download_image(record: Dict[str, Any], retries: int = 3) -> Dict[str, Any]:
     for attempt in range(1, retries + 1):
         tmp = target.with_suffix(".part")
         try:
-            with urllib.request.urlopen(_request(url), timeout=config.REQUEST_TIMEOUT) as response:
+            with _open(url, config.REQUEST_TIMEOUT) as response:
                 if response.status != 200:
                     raise BingError(f"HTTP {response.status}")
                 data = response.read()

@@ -140,7 +140,9 @@ class FavoritesModeTests(unittest.TestCase):
             "copyrightlink": "",
         }]
         def fake_download(record, retries=3):
-            (config.WALLPAPER_DIR / record["file"]).write_bytes(b"\xff\xd8\xff")
+            path = config.WALLPAPER_DIR / record["file"]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"\xff\xd8\xff")
             return {"bytes": 3, "downloadedAt": "2026-01-01T00:00:00+08:00"}
 
         bing.download_image = fake_download

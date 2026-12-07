@@ -68,7 +68,7 @@ make agent
 
 ```bash
 curl -fsS http://127.0.0.1:8791/api/health
-# {"ok": true, "app": "DS Bing Wallpaper", "version": "1.4.1"}
+# {"ok": true, "app": "DS Bing Wallpaper", "version": "1.4.2"}
 ```
 
 几点说明：
@@ -209,6 +209,12 @@ rm -rf "$HOME/Library/Application Support/DSBingWallpaper"   # 连同壁纸一�
 **面板打不开？**
 先看 `~/Library/Application Support/DSBingWallpaper/app.log` 与 `agent.err.log`。
 用 `python3 -m server.app` 前台跑一次能看到完整堆栈。
+
+**面板显示「同步异常：EOF occurred in violation of protocol」？**
+这是系统代理（ClashX 等）把 bing.com 的请求转发失败导致的。Python 的 urllib 会自动
+读取 macOS 系统代理，而代理规则对 bing 失效时表现为 TLS 握手被断开。
+程序会在代理失败时自动改用直连重试（同步结果里的 `transport` 会显示
+`direct-fallback`），一般无需处理；如果日志里直连也失败，再去检查代理/网络。
 
 **合上盖子再打开，壁纸没马上更新？**
 服务会在唤醒后 30 秒内完成一次同步，可能还在下载或刚连上网络。若超过一分钟仍是旧图，
