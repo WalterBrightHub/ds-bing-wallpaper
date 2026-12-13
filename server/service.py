@@ -313,6 +313,10 @@ def sync(trigger: str = "scheduled", force_refresh: bool = False) -> Dict[str, A
         state["lastCheckAt"] = _now_iso()
         state["lastCheckResult"] = "ok"
         state["nextCheckAt"] = (_now() + timedelta(seconds=config.HOUR_SECONDS)).isoformat(timespec="seconds")
+        if "failed" not in action:
+            # 抓取成功且未被设置壁纸的失败覆盖时，清掉上一次的陈旧错误，
+            # 否则面板会一直停在「同步异常」。
+            state["lastError"] = None
         store.save_state(state)
 
         result["currentId"] = store.load_state().get("currentId")

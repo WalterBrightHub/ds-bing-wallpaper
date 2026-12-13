@@ -54,6 +54,19 @@ def detect_wake(
     return 0.0
 
 
+def compute_delay(ok: bool, trigger: str, interval: int = config.HOUR_SECONDS) -> int:
+    """How long to wait before the next sync.
+
+    A wake-triggered sync often runs before Wi-Fi/DNS is ready; retry that case
+    quickly instead of waiting the full five minutes.
+    """
+    if ok:
+        return interval
+    if trigger == "wake":
+        return config.WAKE_RETRY_SECONDS
+    return config.RETRY_SECONDS
+
+
 class Scheduler(threading.Thread):
     def __init__(self, interval: int = config.HOUR_SECONDS) -> None:
         super().__init__(name="dsbw-scheduler", daemon=True)
@@ -134,7 +147,7 @@ class Scheduler(threading.Thread):
 
         # A failed sync (offline right after wake, Bing hiccup) retries sooner
         # than a full hour so the daily switch is not postponed for long.
-        delay = self.interval if result.get("ok") else config.RETRY_SECONDS
+        delay = compute_delay(bool(result.get("ok")), trigger, self.interval)
         with self._lock:
             self._running = False
             self._last_result = result

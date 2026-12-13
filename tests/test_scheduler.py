@@ -60,3 +60,18 @@ class SnapshotTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RetryDelayTests(unittest.TestCase):
+    def test_success_waits_full_interval(self):
+        self.assertEqual(scheduler.compute_delay(True, "scheduled"), config.HOUR_SECONDS)
+
+    def test_wake_failure_retries_faster(self):
+        self.assertEqual(scheduler.compute_delay(False, "wake"), config.WAKE_RETRY_SECONDS)
+
+    def test_other_failures_use_normal_retry(self):
+        self.assertEqual(scheduler.compute_delay(False, "scheduled"), config.RETRY_SECONDS)
+        self.assertEqual(scheduler.compute_delay(False, "startup"), config.RETRY_SECONDS)
+
+    def test_wake_retry_is_faster_than_normal_retry(self):
+        self.assertLess(config.WAKE_RETRY_SECONDS, config.RETRY_SECONDS)

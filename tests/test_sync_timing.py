@@ -202,3 +202,77 @@ class PausedStillFetchesTests(unittest.TestCase):
         self.assertEqual(result["action"], "switched")
         self.assertEqual(len(self.applied), 1, "自动更新开启时应设置壁纸")
         self.assertIsNotNone(store.load_state()["currentId"])
+
+
+class StaleErrorTests(unittest.TestCase):
+    """同步成功时必须清掉上一次的错误，否则面板会一直显示同步异常。"""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="dsbw-err-"))
+        self._orig_paths = (config.DATA_DIR, config.WALLPAPER_DIR, config.INDEX_PATH, config.STATE_PATH)
+        config.DATA_DIR = self.tmp
+        config.WALLPAPER_DIR = self.tmp / "wallpapers"
+        config.INDEX_PATH = self.tmp / "index.json"
+        config.STATE_PATH = self.tmp / "state.json"
+        config.ensure_dirs()
+        self._orig = (bing.fetch_archive, bing.download_image, bing.make_derivatives,
+                      service.wallpaper.set_wallpaper)
+        service.wallpaper.set_wallpaper = lambda path: (True, "ok")
+
+    def tearDown(self):
+        (bing.fetch_archive, bing.download_image, bing.make_derivatives,
+         service.wallpaper.set_wallpaper) = self._orig
+        config.DATA_DIR, config.WALLPAPER_DIR, config.INDEX_PATH, config.STATE_PATH = self._orig_paths
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _off(self):
+        state = store.load_state()
+        state["settings"]["mode"] = "off"
+        store.save_state(state)
+
+    def test_success_clears_previous_error(self):
+        self._off()
+
+        def offline(**_kw):
+            raise bing.BingError("EOF occurred in violation of protocol")
+
+        bing.fetch_archive = offline
+        self.assertFalse(service.sync(trigger="wake")["ok"])
+        self.assertIn("EOF", store.load_state()["lastError"])
+
+        bing.fetch_archive = lambda **_kw: []
+        self.assertTrue(service.sync(trigger="retry")["ok"])
+        state = store.load_state()
+        self.assertIsNone(state["lastError"])
+        self.assertEqual(state["lastCheckResult"], "ok")
+
+    def test_wallpaper_failure_keeps_error(self):
+        state = store.load_state()
+        state["settings"]["mode"] = "latest"
+        store.save_state(state)
+
+        today = datetime.now().strftime("%Y%m%d")
+        bing.fetch_archive = lambda **_kw: [{
+            "startdate": today,
+            "urlbase": "/th?id=OHR.T_ZH-CN1",
+            "hsh": "deadbeefdeadbeef",
+            "title": "t",
+            "copyright": "c",
+            "copyrightlink": "",
+        }]
+
+        def fake_download(record, retries=3):
+            path = config.WALLPAPER_DIR / record["file"]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"\xff\xd8\xff")
+            return {"bytes": 3, "downloadedAt": "2026-01-01T00:00:00+08:00"}
+
+        bing.download_image = fake_download
+        bing.make_derivatives = lambda record: True
+        service.wallpaper.set_wallpaper = lambda path: (False, "boom")
+
+        result = service.sync(trigger="scheduled")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["action"], "switch-failed")
+        state = store.load_state()
+        self.assertIn("boom", state["lastError"])

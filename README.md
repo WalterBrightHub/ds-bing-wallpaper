@@ -68,7 +68,7 @@ make agent
 
 ```bash
 curl -fsS http://127.0.0.1:8791/api/health
-# {"ok": true, "app": "DS Bing Wallpaper", "version": "1.4.2"}
+# {"ok": true, "app": "DS Bing Wallpaper", "version": "1.4.3"}
 ```
 
 几点说明：
@@ -215,6 +215,10 @@ rm -rf "$HOME/Library/Application Support/DSBingWallpaper"   # 连同壁纸一�
 读取 macOS 系统代理，而代理规则对 bing 失效时表现为 TLS 握手被断开。
 程序会在代理失败时自动改用直连重试（同步结果里的 `transport` 会显示
 `direct-fallback`），一般无需处理；如果日志里直连也失败，再去检查代理/网络。
+
+**唤醒后第一次同步会不会失败？**
+刚唤醒时网络（Wi-Fi/DNS）可能还没就绪，第一次抓取可能失败；程序会在 **60 秒**后
+自动重试，成功后立即清除错误状态，面板也会恢复正常。若持续失败，再检查网络/代理。
 
 **合上盖子再打开，壁纸没马上更新？**
 服务会在唤醒后 30 秒内完成一次同步，可能还在下载或刚连上网络。若超过一分钟仍是旧图，
